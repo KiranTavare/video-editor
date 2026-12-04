@@ -1,0 +1,1242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Accessible Video Editor</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#10316b">
+<style>
+  :root { --accent:#0b5bd3; --bg:#ffffff; --fg:#111; --muted:#444; --border:#888; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--fg);
+         margin: 0; line-height: 1.6; font-size: 1.1rem; }
+  header { background: #10316b; color: #fff; padding: 1rem 1.5rem; }
+  header h1 { margin: 0 0 .3rem 0; font-size: 1.5rem; }
+  header p { margin: 0; }
+  main { max-width: 60rem; margin: 0 auto; padding: 0 1rem 4rem 1rem; }
+  section { border: 2px solid var(--border); border-radius: .6rem; padding: 1rem 1.2rem; margin-top: 1.4rem; }
+  h2 { margin-top: 0; font-size: 1.3rem; }
+  button, input[type="file"]::file-selector-button { font: inherit; }
+  button { background: var(--accent); color: #fff; border: none; border-radius: .4rem;
+           padding: .55rem 1rem; margin: .25rem .3rem .25rem 0; cursor: pointer; }
+  button.secondary { background: #fff; color: var(--accent); border: 2px solid var(--accent); }
+  button.danger { background: #a40000; }
+  button:disabled { background: #999; cursor: default; }
+  button:focus-visible, input:focus-visible, [tabindex]:focus-visible, a:focus-visible, select:focus-visible {
+    outline: 4px solid #ff8c00; outline-offset: 2px; }
+  label { display: block; margin-top: .7rem; font-weight: 600; }
+  input[type="number"], input[type="text"], select { font: inherit; padding: .35rem .5rem;
+    border: 2px solid var(--border); border-radius: .3rem; }
+  input[type="number"] { width: 8rem; }
+  input[type="text"] { width: 16rem; }
+  fieldset { border: 2px solid var(--border); border-radius: .5rem; margin-top: 1rem; }
+  #status { position: sticky; top: 0; background: #fff8d6; border: 2px solid #b89b00; border-radius: .4rem;
+            padding: .5rem .8rem; margin-top: 1rem; font-weight: 600; }
+  #timeline-list { list-style: none; padding: 0; margin: .5rem 0; }
+  #timeline-list li { border: 2px solid var(--border); border-radius: .4rem; padding: .5rem .7rem; margin: .3rem 0; }
+  #timeline-list li[aria-selected="true"] { border-color: var(--accent); background: #e8f0fe; }
+  #titles-list { list-style: none; padding: 0; }
+  #titles-list li { border: 2px solid var(--border); border-radius: .4rem; padding: .5rem .7rem; margin: .3rem 0; }
+  video { max-width: 100%; max-height: 22rem; display: block; margin-top: .6rem; background:#000; }
+  img.preview { max-width: 100%; max-height: 22rem; display: block; margin-top: .6rem; }
+  .hint { color: var(--muted); font-size: .98rem; }
+  kbd { background:#eee; border:1px solid #999; border-radius:.3rem; padding:.05rem .4rem; font-family:inherit; }
+  table { border-collapse: collapse; margin-top: .5rem; }
+  th, td { border: 1px solid var(--border); padding: .35rem .8rem; text-align: left; }
+  dialog { max-width: 40rem; border: 3px solid var(--fg); border-radius: .6rem; padding: 1.2rem 1.6rem; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden;
+                     clip: rect(0 0 0 0); white-space: nowrap; }
+  #progress-wrap { margin-top: .8rem; }
+  progress { width: 100%; height: 1.6rem; }
+  #download-area a { font-size: 1.15rem; font-weight: 700; }
+  .skip-link { position:absolute; left:-9999px; }
+  .skip-link:focus { left: 1rem; top: 1rem; background:#fff; padding:.5rem; z-index: 10; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#timeline-section">Skip to timeline</a>
+<header>
+  <h1>Accessible Video Editor</h1>
+  <p>Built for screen reader users. Every action has a keyboard shortcut. Press <kbd>?</kbd> for the shortcut list.</p>
+</header>
+<main>
+
+<div id="status" role="status" aria-live="polite">Welcome. Add media to begin.</div>
+
+<section id="add-section" aria-labelledby="h-add">
+  <h2 id="h-add">Step 1: Add media</h2>
+  <p class="hint">Choose video, photo or audio files. Photos become a slideshow.</p>
+  <button id="btn-add" type="button">Choose files — shortcut <kbd>A</kbd></button>
+  <input type="file" id="file-input" class="visually-hidden" multiple
+         accept="video/*,audio/*,image/*" aria-hidden="true" tabindex="-1">
+</section>
+
+<section id="timeline-section" aria-labelledby="h-timeline">
+  <h2 id="h-timeline">Step 2: Timeline — shortcut <kbd>T</kbd></h2>
+  <p class="hint">Use the arrow keys to move between clips. Press Delete to remove the selected clip.</p>
+  <ul id="timeline-list" role="listbox" aria-label="Timeline clips" tabindex="0">
+    <li id="timeline-empty" aria-disabled="true">Timeline is empty. Add media first.</li>
+  </ul>
+</section>
+
+<section id="clip-section" aria-labelledby="h-clip">
+  <h2 id="h-clip">Step 3: Selected clip — shortcut <kbd>C</kbd></h2>
+  <p id="clip-none">No clip selected yet.</p>
+  <div id="clip-editor" hidden>
+    <h3 id="clip-title"></h3>
+    <div id="preview-holder"></div>
+    <p class="hint" id="preview-hint">Play the preview above and pause where you want, then use the buttons below.
+       <kbd>P</kbd> toggles play and pause.</p>
+
+    <div id="trim-controls">
+      <label for="trim-start">Start, in seconds</label>
+      <input type="number" id="trim-start" min="0" step="0.1" value="0">
+      <label for="trim-end">End, in seconds</label>
+      <input type="number" id="trim-end" min="0" step="0.1" value="0">
+      <p>
+        <button type="button" id="btn-set-start">Set start at player time — <kbd>B</kbd></button>
+        <button type="button" id="btn-set-end">Set end at player time — <kbd>E</kbd></button>
+        <button type="button" id="btn-split">Split clip at player time — <kbd>S</kbd></button>
+      </p>
+      <label for="clip-vol">Clip volume, percent</label>
+      <input type="number" id="clip-vol" min="0" max="300" step="10" value="100">
+      <label for="clip-speed">Clip speed</label>
+      <select id="clip-speed">
+        <option value="0.25">0.25x (quarter speed)</option>
+        <option value="0.5">0.5x (half speed)</option>
+        <option value="1" selected>1x (normal)</option>
+        <option value="1.5">1.5x</option>
+        <option value="2">2x (double speed)</option>
+        <option value="4">4x</option>
+      </select>
+      <p>
+        <button type="button" class="secondary" id="btn-rotate">Rotate 90 degrees clockwise — <kbd>R</kbd></button>
+        <button type="button" class="secondary" id="btn-flip">Flip horizontally — <kbd>F</kbd></button>
+        <span id="clip-orient">Rotation: 0 degrees. Not flipped.</span>
+      </p>
+    </div>
+    <div id="image-controls" hidden>
+      <label for="img-duration">Show this photo for how many seconds</label>
+      <input type="number" id="img-duration" min="0.5" step="0.5" value="5">
+    </div>
+    <p>
+      <button type="button" class="secondary" id="btn-move-up">Move clip up</button>
+      <button type="button" class="secondary" id="btn-move-down">Move clip down</button>
+      <button type="button" class="danger" id="btn-remove">Remove clip — <kbd>Delete</kbd></button>
+    </p>
+  </div>
+</section>
+
+<section id="titles-section" aria-labelledby="h-titles">
+  <h2 id="h-titles">Step 4: Text on the video (titles)</h2>
+  <p class="hint">Add text that appears on top of the video between two times. Times are in the finished video.</p>
+  <label for="title-text">Text</label>
+  <input type="text" id="title-text" maxlength="120" placeholder="For example: My trip to the beach">
+  <label for="title-size">Text size</label>
+  <select id="title-size">
+    <option value="36">Small</option>
+    <option value="64" selected>Medium</option>
+    <option value="96">Large</option>
+  </select>
+  <label for="title-pos">Position</label>
+  <select id="title-pos">
+    <option value="top">Top</option>
+    <option value="middle">Middle</option>
+    <option value="bottom" selected>Bottom</option>
+  </select>
+  <label for="title-color">Colour</label>
+  <select id="title-color">
+    <option value="white" selected>White</option>
+    <option value="yellow">Yellow</option>
+    <option value="black">Black</option>
+    <option value="red">Red</option>
+    <option value="cyan">Cyan</option>
+  </select>
+  <label for="title-start">Show from second</label>
+  <input type="number" id="title-start" min="0" step="0.5" value="0">
+  <label for="title-end">Hide at second</label>
+  <input type="number" id="title-end" min="0.5" step="0.5" value="5">
+  <p><button type="button" id="btn-title-add">Add this title</button></p>
+  <ul id="titles-list" aria-label="Titles added">
+    <li id="titles-empty" aria-disabled="true">No titles added.</li>
+  </ul>
+</section>
+
+<section id="audio-section" aria-labelledby="h-audio">
+  <h2 id="h-audio">Step 5: Sound and music</h2>
+  <fieldset>
+    <legend>Original sound</legend>
+    <label style="display:inline;font-weight:400">
+      <input type="checkbox" id="opt-mute"> Mute the original sound — shortcut <kbd>U</kbd>
+    </label>
+    <label for="opt-orig-vol">Original sound volume, percent</label>
+    <input type="number" id="opt-orig-vol" min="0" max="300" step="10" value="100">
+  </fieldset>
+  <fieldset>
+    <legend>Background music</legend>
+    <p>
+      <button type="button" id="btn-music">Choose a music file — shortcut <kbd>M</kbd></button>
+      <span id="music-name">No music chosen.</span>
+      <button type="button" class="secondary" id="btn-music-remove" hidden>Remove music</button>
+    </p>
+    <input type="file" id="music-input" class="visually-hidden" accept="audio/*" aria-hidden="true" tabindex="-1">
+    <label for="opt-music-vol">Music volume, percent</label>
+    <input type="number" id="opt-music-vol" min="0" max="200" step="5" value="25">
+  </fieldset>
+  <fieldset>
+    <legend>Audio fades</legend>
+    <label for="opt-fade-in">Audio fades in over, seconds</label>
+    <input type="number" id="opt-fade-in" min="0" step="0.5" value="0">
+    <label for="opt-fade-out">Audio fades out over, seconds</label>
+    <input type="number" id="opt-fade-out" min="0" step="0.5" value="0">
+  </fieldset>
+</section>
+
+<section id="fx-section" aria-labelledby="h-fx">
+  <h2 id="h-fx">Step 6: Transitions and video fades</h2>
+  <label style="display:inline;font-weight:400">
+    <input type="checkbox" id="opt-xfade"> Crossfade between clips
+  </label>
+  <label for="opt-xfade-dur">Crossfade length, seconds</label>
+  <input type="number" id="opt-xfade-dur" min="0.2" max="5" step="0.1" value="1">
+  <label for="opt-vfade-in">Video fades in from black over, seconds</label>
+  <input type="number" id="opt-vfade-in" min="0" step="0.5" value="0">
+  <label for="opt-vfade-out">Video fades out to black over, seconds</label>
+  <input type="number" id="opt-vfade-out" min="0" step="0.5" value="0">
+</section>
+
+<section id="export-section" aria-labelledby="h-export">
+  <h2 id="h-export">Step 7: Create the video</h2>
+  <label for="opt-aspect">Aspect ratio (video shape)</label>
+  <select id="opt-aspect">
+    <option value="auto" selected>Auto (match the first clip)</option>
+    <option value="landscape">Landscape 16:9</option>
+    <option value="portrait">Portrait 9:16</option>
+    <option value="square">Square 1:1</option>
+  </select>
+  <label for="opt-quality">Quality</label>
+  <select id="opt-quality">
+    <option value="480">480p (fastest)</option>
+    <option value="720" selected>720p</option>
+    <option value="1080">1080p (slow)</option>
+  </select>
+  <label for="opt-fit">When clips have different shapes</label>
+  <select id="opt-fit">
+    <option value="fit" selected>Fit - show the whole clip with black bars</option>
+    <option value="fill">Fill - crop the clip to fill the frame</option>
+  </select>
+  <label for="opt-outname">Output file name</label>
+  <input type="text" id="opt-outname" value="edited-video.mp4">
+  <p>
+    <button type="button" id="btn-export">Create the video — shortcut <kbd>X</kbd></button>
+  </p>
+  <p class="hint">All processing happens on your computer; your files are never uploaded anywhere.
+     The first export downloads the editing engine (about 30 MB) once.</p>
+  <div id="progress-wrap" hidden>
+    <label for="export-progress">Export progress</label>
+    <progress id="export-progress" max="100" value="0">0%</progress>
+  </div>
+  <div id="download-area" hidden>
+    <p><strong>Your video is ready!</strong></p>
+    <p><a id="download-link" href="#" download="edited-video.mp4">Download the video — shortcut <kbd>D</kbd></a></p>
+    <video id="result-player" controls preload="metadata"></video>
+  </div>
+</section>
+
+<section id="project-section" aria-labelledby="h-project">
+  <h2 id="h-project">Save and open a project</h2>
+  <p class="hint">Saving keeps your timeline, trims, titles and settings in a small project file. Media files are not stored inside it: when you open a project, choose the same media files again and they link back by name.</p>
+  <p>
+    <button type="button" class="secondary" id="btn-save-project">Save project to a file</button>
+    <button type="button" class="secondary" id="btn-open-project">Open a project file</button>
+  </p>
+  <input type="file" id="project-input" class="visually-hidden" accept="application/json,.json" aria-hidden="true" tabindex="-1">
+  <div id="relink-box" hidden>
+    <p id="relink-msg"></p>
+    <button type="button" id="btn-relink">Choose the media files</button>
+    <input type="file" id="relink-input" class="visually-hidden" multiple accept="video/*,audio/*,image/*" aria-hidden="true" tabindex="-1">
+  </div>
+</section>
+
+<p style="margin-top:1.5rem">
+  <button type="button" class="secondary" id="btn-help">Shortcut list — shortcut <kbd>?</kbd></button>
+</p>
+
+<dialog id="help-dialog" aria-labelledby="help-title">
+  <h2 id="help-title">Keyboard shortcuts</h2>
+  <table>
+    <thead><tr><th>Key</th><th>Action</th></tr></thead>
+    <tbody>
+      <tr><td><kbd>A</kbd></td><td>Add media files</td></tr>
+      <tr><td><kbd>T</kbd></td><td>Go to the timeline</td></tr>
+      <tr><td><kbd>C</kbd></td><td>Go to the selected clip's settings</td></tr>
+      <tr><td><kbd>P</kbd></td><td>Play or pause the preview</td></tr>
+      <tr><td><kbd>B</kbd></td><td>Set the clip start at the player time</td></tr>
+      <tr><td><kbd>E</kbd></td><td>Set the clip end at the player time</td></tr>
+      <tr><td><kbd>S</kbd></td><td>Split the clip in two at the player time</td></tr>
+      <tr><td><kbd>R</kbd></td><td>Rotate the clip 90 degrees clockwise</td></tr>
+      <tr><td><kbd>F</kbd></td><td>Flip the clip horizontally</td></tr>
+      <tr><td><kbd>Delete</kbd></td><td>Remove the selected clip</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo the last editing action</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>Redo the undone action</td></tr>
+      <tr><td><kbd>U</kbd></td><td>Mute or unmute the original sound</td></tr>
+      <tr><td><kbd>M</kbd></td><td>Choose background music</td></tr>
+      <tr><td><kbd>X</kbd></td><td>Create the video</td></tr>
+      <tr><td><kbd>D</kbd></td><td>Download the finished video</td></tr>
+      <tr><td><kbd>?</kbd></td><td>Open or close this list</td></tr>
+      <tr><td><kbd>Escape</kbd></td><td>Close this list</td></tr>
+    </tbody>
+  </table>
+  <p><button type="button" id="btn-help-close">Close</button></p>
+</dialog>
+
+</main>
+
+<script src="ffmpeg.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/umd/index.js"></script>
+<script>
+"use strict";
+
+/* ---------- state ---------- */
+const state = {
+  clips: [],          // {id,file,kind,name,duration,trimStart,trimEnd,imgDur,speed,rot,flipH,url,width,height}
+  titles: [],         // {id,text,size,pos,color,start,end}
+  selectedId: null,
+  music: null,        // {file,name}
+  exporting: false,
+  resultUrl: null,
+  nextId: 1,
+  nextTitleId: 1,
+};
+
+/* ---------- undo / redo ---------- */
+const history = [];
+let histIdx = -1;
+function snapState() {
+  return {
+    clips: state.clips.map((c) => Object.assign({}, c)),
+    titles: state.titles.map((t) => Object.assign({}, t)),
+    selectedId: state.selectedId,
+  };
+}
+function pushHistory() {
+  history.splice(histIdx + 1);
+  history.push(snapState());
+  if (history.length > 50) history.shift();
+  histIdx = history.length - 1;
+}
+function applySnap(s) {
+  state.clips = s.clips.map((c) => Object.assign({}, c));
+  state.titles = s.titles.map((t) => Object.assign({}, t));
+  state.selectedId = s.selectedId;
+  renderTimeline(); renderClipEditor(); renderTitles();
+}
+function undo() {
+  if (histIdx <= 0) { say("Nothing to undo."); return; }
+  histIdx--; applySnap(history[histIdx]);
+  say("Undone. " + state.clips.length + (state.clips.length === 1 ? " clip" : " clips") + " on the timeline.");
+}
+function redo() {
+  if (histIdx >= history.length - 1) { say("Nothing to redo."); return; }
+  histIdx++; applySnap(history[histIdx]);
+  say("Redone. " + state.clips.length + (state.clips.length === 1 ? " clip" : " clips") + " on the timeline.");
+}
+
+const $ = (id) => document.getElementById(id);
+const statusEl = $("status");
+let sayTimer = null;
+function say(msg) {
+  clearTimeout(sayTimer);
+  statusEl.textContent = "";
+  sayTimer = setTimeout(() => { statusEl.textContent = msg; }, 30);
+}
+function fmt(sec) {
+  sec = Math.max(0, Math.round(sec * 10) / 10);
+  return sec + " seconds";
+}
+function clipLen(c) {           // duration in the finished video
+  const base = c.kind === "image" ? c.imgDur : Math.max(0, c.trimEnd - c.trimStart);
+  return c.kind === "image" ? base : base / c.speed;
+}
+function timelineDurations() { return state.clips.map(clipLen); }
+function xfadeDur(durs) {
+  if (!$("opt-xfade").checked || durs.length < 2) return 0;
+  let x = Math.max(0.2, parseFloat($("opt-xfade-dur").value) || 1);
+  const minD = Math.min.apply(null, durs);
+  return Math.min(x, minD / 2);
+}
+function totalDuration() {
+  const durs = timelineDurations();
+  if (!durs.length) return 0;
+  const x = xfadeDur(durs);
+  return durs.reduce((a, b) => a + b, 0) - x * (durs.length - 1);
+}
+function selectedClip() {
+  return state.clips.find((c) => c.id === state.selectedId) || null;
+}
+
+/* ---------- media loading ---------- */
+function probeMedia(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const kind = file.type.startsWith("video") ? "video"
+               : file.type.startsWith("audio") ? "audio"
+               : file.type.startsWith("image") ? "image" : null;
+    if (!kind) { URL.revokeObjectURL(url); reject(new Error("unsupported")); return; }
+    if (kind === "image") {
+      const img = new Image();
+      img.onload = () => resolve({ kind, url, duration: 0, width: img.naturalWidth, height: img.naturalHeight });
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("bad image")); };
+      img.src = url;
+      return;
+    }
+    const el = document.createElement(kind === "video" ? "video" : "audio");
+    el.preload = "metadata";
+    el.onloadedmetadata = () => {
+      const d = el.duration;
+      if (!isFinite(d) || d <= 0) { URL.revokeObjectURL(url); reject(new Error("no duration")); return; }
+      resolve({ kind, url, duration: d, width: el.videoWidth || 0, height: el.videoHeight || 0 });
+    };
+    el.onerror = () => { URL.revokeObjectURL(url); reject(new Error("cannot read media")); };
+    el.src = url;
+  });
+}
+
+async function addFiles(fileList) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+  let added = 0, failed = 0;
+  for (const f of files) {
+    try {
+      const info = await probeMedia(f);
+      const clip = {
+        id: state.nextId++, file: f, kind: info.kind, name: f.name,
+        duration: info.duration, url: info.url, width: info.width, height: info.height,
+        trimStart: 0, trimEnd: info.duration, imgDur: 5, speed: 1, rot: 0, flipH: false, vol: 100,
+      };
+      state.clips.push(clip);
+      added++;
+      if (!state.selectedId) state.selectedId = clip.id;
+    } catch (e) { failed++; }
+  }
+  renderTimeline();
+  renderClipEditor();
+  if (added) pushHistory();
+  let msg = added + (added === 1 ? " clip added." : " clips added.");
+  if (failed) msg += " " + failed + (failed === 1 ? " file could not be read." : " files could not be read.");
+  say(msg);
+  if (added) focusTimelineItem(state.selectedId);
+}
+
+/* ---------- timeline rendering ---------- */
+function clipLabel(c, idx) {
+  const kindName = c.kind === "video" ? "video" : c.kind === "audio" ? "audio" : "photo";
+  let t = (idx + 1) + ". " + c.name + " - " + kindName + ", " + fmt(clipLen(c));
+  if (c.kind !== "image") {
+    t += " (start " + fmt(c.trimStart) + ", end " + fmt(c.trimEnd) + " of " + fmt(c.duration) + ")";
+    if (c.speed !== 1) t += ", speed " + c.speed + "x";
+    if (c.rot) t += ", rotated " + c.rot + " degrees";
+    if (c.flipH) t += ", flipped";
+  }
+  return t;
+}
+
+function renderTimeline() {
+  const ul = $("timeline-list");
+  ul.innerHTML = "";
+  if (!state.clips.length) {
+    const li = document.createElement("li");
+    li.id = "timeline-empty";
+    li.setAttribute("aria-disabled", "true");
+    li.textContent = "Timeline is empty. Add media first.";
+    ul.appendChild(li);
+    return;
+  }
+  state.clips.forEach((c, i) => {
+    const li = document.createElement("li");
+    li.id = "clip-" + c.id;
+    li.setAttribute("role", "option");
+    li.setAttribute("aria-selected", c.id === state.selectedId ? "true" : "false");
+    li.tabIndex = c.id === state.selectedId ? 0 : -1;
+    li.textContent = clipLabel(c, i);
+    li.addEventListener("click", () => { selectClip(c.id); focusTimelineItem(c.id); });
+    li.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectClip(c.id); }
+    });
+    ul.appendChild(li);
+  });
+}
+
+function focusTimelineItem(id) {
+  const el = id ? $("clip-" + id) : null;
+  if (el) el.focus();
+  else $("timeline-list").focus();
+}
+
+function selectClip(id) {
+  state.selectedId = id;
+  renderTimeline();
+  renderClipEditor();
+}
+
+/* ---------- clip editor ---------- */
+let previewEl = null;
+
+function renderClipEditor() {
+  const c = selectedClip();
+  const editor = $("clip-editor");
+  const none = $("clip-none");
+  if (!c) { editor.hidden = true; none.hidden = false; previewEl = null; return; }
+  none.hidden = true;
+  editor.hidden = false;
+  $("clip-title").textContent = c.name + " - " + c.kind;
+
+  const holder = $("preview-holder");
+  holder.innerHTML = "";
+  previewEl = null;
+  if (c.kind === "video") {
+    const v = document.createElement("video");
+    v.controls = true; v.preload = "metadata"; v.src = c.url;
+    v.setAttribute("aria-label", "Preview: " + c.name);
+    holder.appendChild(v); previewEl = v;
+  } else if (c.kind === "audio") {
+    const a = document.createElement("audio");
+    a.controls = true; a.preload = "metadata"; a.src = c.url;
+    a.setAttribute("aria-label", "Preview: " + c.name);
+    holder.appendChild(a); previewEl = a;
+  } else {
+    const img = document.createElement("img");
+    img.src = c.url; img.className = "preview";
+    img.alt = "Photo: " + c.name;
+    holder.appendChild(img);
+  }
+
+  $("trim-controls").hidden = c.kind === "image";
+  $("image-controls").hidden = c.kind !== "image";
+  $("preview-hint").hidden = c.kind === "image";
+  if (c.kind !== "image") {
+    $("trim-start").max = c.duration;
+    $("trim-end").max = c.duration;
+    $("trim-start").value = round1(c.trimStart);
+    $("trim-end").value = round1(c.trimEnd);
+    $("clip-speed").value = String(c.speed);
+    $("clip-vol").value = c.vol == null ? 100 : c.vol;
+    $("clip-orient").textContent = "Rotation: " + c.rot + " degrees. " + (c.flipH ? "Flipped horizontally." : "Not flipped.");
+  } else {
+    $("img-duration").value = c.imgDur;
+  }
+}
+
+function round1(x) { return Math.round(x * 10) / 10; }
+function currentPlayerTime() { return previewEl ? previewEl.currentTime : 0; }
+
+function setStartAtPlayer() {
+  const c = selectedClip();
+  if (!c || c.kind === "image") { say("Select a video or audio clip first."); return; }
+  const t = currentPlayerTime();
+  if (t >= c.trimEnd) { say("The start must be before the end."); return; }
+  c.trimStart = t; renderTimeline(); renderClipEditor(); pushHistory(); say("Start set at " + fmt(t) + ".");
+}
+function setEndAtPlayer() {
+  const c = selectedClip();
+  if (!c || c.kind === "image") { say("Select a video or audio clip first."); return; }
+  const t = currentPlayerTime();
+  if (t <= c.trimStart || t <= 0) { say("The end must be after the start."); return; }
+  c.trimEnd = t; renderTimeline(); renderClipEditor(); pushHistory(); say("End set at " + fmt(t) + ".");
+}
+function splitAtPlayer() {
+  const c = selectedClip();
+  if (!c || c.kind === "image") { say("Photos cannot be split. Select a video or audio clip."); return; }
+  const t = currentPlayerTime();
+  if (t <= c.trimStart + 0.05 || t >= c.trimEnd - 0.05) {
+    say("The split point must be inside the trimmed range."); return;
+  }
+  const idx = state.clips.indexOf(c);
+  const second = Object.assign({}, c, { id: state.nextId++, trimStart: t });
+  c.trimEnd = t;
+  state.clips.splice(idx + 1, 0, second);
+  renderTimeline(); renderClipEditor(); pushHistory();
+  say("Clip split in two at " + fmt(t) + ".");
+}
+function rotateClip() {
+  const c = selectedClip();
+  if (!c || c.kind === "image") { say("Select a video clip first."); return; }
+  c.rot = (c.rot + 90) % 360;
+  renderTimeline(); renderClipEditor(); pushHistory();
+  say("Rotation is now " + c.rot + " degrees.");
+}
+function flipClip() {
+  const c = selectedClip();
+  if (!c || c.kind === "image") { say("Select a video clip first."); return; }
+  c.flipH = !c.flipH;
+  renderTimeline(); renderClipEditor(); pushHistory();
+  say(c.flipH ? "Clip flipped horizontally." : "Flip removed.");
+}
+function moveClip(dir) {
+  const c = selectedClip(); if (!c) return;
+  const i = state.clips.indexOf(c);
+  const j = i + dir;
+  if (j < 0 || j >= state.clips.length) { say(dir < 0 ? "Clip is already first." : "Clip is already last."); return; }
+  state.clips.splice(i, 1); state.clips.splice(j, 0, c);
+  renderTimeline(); pushHistory(); say("Clip moved to position " + (j + 1) + " of " + state.clips.length + ".");
+  focusTimelineItem(c.id);
+}
+function removeClip() {
+  const c = selectedClip(); if (!c) return;
+  const i = state.clips.indexOf(c);
+  state.clips.splice(i, 1);
+  if (state.selectedId === c.id) {
+    const next = state.clips[i] || state.clips[i - 1] || null;
+    state.selectedId = next ? next.id : null;
+  }
+  renderTimeline(); renderClipEditor(); pushHistory();
+  say("Clip removed. " + state.clips.length + (state.clips.length === 1 ? " clip left." : " clips left."));
+  if (state.selectedId) focusTimelineItem(state.selectedId);
+}
+
+/* ---------- field syncing ---------- */
+$("trim-start").addEventListener("change", () => {
+  const c = selectedClip(); if (!c) return;
+  let v = parseFloat($("trim-start").value);
+  if (isNaN(v) || v < 0) v = 0;
+  if (v >= c.trimEnd) v = Math.max(0, c.trimEnd - 0.1);
+  c.trimStart = v; renderTimeline(); renderClipEditor(); pushHistory(); say("Start " + fmt(v) + ".");
+});
+$("trim-end").addEventListener("change", () => {
+  const c = selectedClip(); if (!c) return;
+  let v = parseFloat($("trim-end").value);
+  if (isNaN(v) || v > c.duration) v = c.duration;
+  if (v <= c.trimStart) v = Math.min(c.duration, c.trimStart + 0.1);
+  c.trimEnd = v; renderTimeline(); renderClipEditor(); pushHistory(); say("End " + fmt(v) + ".");
+});
+$("img-duration").addEventListener("change", () => {
+  const c = selectedClip(); if (!c || c.kind !== "image") return;
+  let v = parseFloat($("img-duration").value);
+  if (isNaN(v) || v < 0.5) v = 0.5;
+  c.imgDur = v; renderTimeline(); pushHistory(); say("Photo will show for " + fmt(v) + ".");
+});
+$("clip-vol").addEventListener("change", () => {
+  const c = selectedClip(); if (!c || c.kind === "image") return;
+  let v = parseInt($("clip-vol").value, 10);
+  if (isNaN(v) || v < 0) v = 0;
+  if (v > 300) v = 300;
+  c.vol = v; renderTimeline(); renderClipEditor(); pushHistory();
+  say("Clip volume " + v + " percent.");
+});
+$("clip-speed").addEventListener("change", () => {
+  const c = selectedClip(); if (!c || c.kind === "image") return;
+  c.speed = parseFloat($("clip-speed").value) || 1;
+  renderTimeline(); renderClipEditor(); pushHistory();
+  say("Speed set to " + c.speed + "x. Clip is now " + fmt(clipLen(c)) + " long.");
+});
+
+/* ---------- titles ---------- */
+function renderTitles() {
+  const ul = $("titles-list");
+  ul.innerHTML = "";
+  if (!state.titles.length) {
+    const li = document.createElement("li");
+    li.id = "titles-empty";
+    li.setAttribute("aria-disabled", "true");
+    li.textContent = "No titles added.";
+    ul.appendChild(li);
+    return;
+  }
+  state.titles.forEach((t, i) => {
+    const li = document.createElement("li");
+    const span = document.createElement("span");
+    span.textContent = (i + 1) + '. "' + t.text + '" - ' + t.pos + ", " + t.color + ", size " + t.size +
+      ", from " + fmt(t.start) + " to " + fmt(t.end) + " ";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "danger";
+    btn.textContent = "Remove";
+    btn.setAttribute("aria-label", "Remove title " + (i + 1) + ": " + t.text);
+    btn.addEventListener("click", () => {
+      state.titles = state.titles.filter((x) => x.id !== t.id);
+      renderTitles(); pushHistory();
+      say("Title removed.");
+    });
+    li.appendChild(span); li.appendChild(btn);
+    ul.appendChild(li);
+  });
+}
+$("btn-title-add").addEventListener("click", () => {
+  const text = $("title-text").value.trim();
+  if (!text) { say("Type the text first."); $("title-text").focus(); return; }
+  let start = parseFloat($("title-start").value); if (isNaN(start) || start < 0) start = 0;
+  let end = parseFloat($("title-end").value); if (isNaN(end) || end <= start) end = start + 2;
+  state.titles.push({
+    id: state.nextTitleId++, text: text,
+    size: parseInt($("title-size").value, 10) || 64,
+    pos: $("title-pos").value, color: $("title-color").value,
+    start: start, end: end,
+  });
+  renderTitles(); pushHistory();
+  say("Title added: " + text);
+});
+
+/* ---------- buttons ---------- */
+$("btn-add").addEventListener("click", () => $("file-input").click());
+$("file-input").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
+$("btn-set-start").addEventListener("click", setStartAtPlayer);
+$("btn-set-end").addEventListener("click", setEndAtPlayer);
+$("btn-split").addEventListener("click", splitAtPlayer);
+$("btn-rotate").addEventListener("click", rotateClip);
+$("btn-flip").addEventListener("click", flipClip);
+$("btn-move-up").addEventListener("click", () => moveClip(-1));
+$("btn-move-down").addEventListener("click", () => moveClip(1));
+$("btn-remove").addEventListener("click", removeClip);
+$("btn-music").addEventListener("click", () => $("music-input").click());
+$("music-input").addEventListener("change", (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  state.music = { file: f, name: f.name };
+  $("music-name").textContent = "Music: " + f.name;
+  $("btn-music-remove").hidden = false;
+  say("Background music added: " + f.name);
+});
+$("btn-music-remove").addEventListener("click", () => {
+  state.music = null;
+  $("music-name").textContent = "No music chosen.";
+  $("btn-music-remove").hidden = true;
+  say("Music removed.");
+});
+
+/* ---------- project save / open ---------- */
+let pendingProject = null;
+
+function saveProject() {
+  if (!state.clips.length && !state.titles.length) { say("Nothing to save yet."); return; }
+  const data = {
+    app: "accessible-video-editor",
+    version: 1,
+    clips: state.clips.map((c) => ({
+      name: c.name, kind: c.kind, duration: c.duration, trimStart: c.trimStart, trimEnd: c.trimEnd,
+      imgDur: c.imgDur, speed: c.speed, rot: c.rot, flipH: c.flipH, vol: c.vol,
+      width: c.width, height: c.height,
+    })),
+    titles: state.titles.map((t) => ({ text: t.text, size: t.size, pos: t.pos, color: t.color, start: t.start, end: t.end })),
+    settings: {
+      mute: $("opt-mute").checked,
+      origVol: $("opt-orig-vol").value,
+      musicVol: $("opt-music-vol").value,
+      musicName: state.music ? state.music.name : null,
+      fadeIn: $("opt-fade-in").value,
+      fadeOut: $("opt-fade-out").value,
+      xfade: $("opt-xfade").checked,
+      xfadeDur: $("opt-xfade-dur").value,
+      vFadeIn: $("opt-vfade-in").value,
+      vFadeOut: $("opt-vfade-out").value,
+      aspect: $("opt-aspect").value,
+      quality: $("opt-quality").value,
+      fit: $("opt-fit").value,
+      outName: $("opt-outname").value,
+    },
+  };
+  const json = JSON.stringify(data, null, 2);
+  window.__lastProjectJson = json;
+  const blob = new Blob([json], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  const n = ($("opt-outname").value || "project").replace(/\.mp4$/i, "");
+  a.download = n + ".ave-project.json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  say("Project saved to a file.");
+}
+
+function openProjectFile(file) {
+  const rd = new FileReader();
+  rd.onload = () => {
+    let data = null;
+    try { data = JSON.parse(rd.result); } catch (e) { /* fall through */ }
+    if (!data || data.app !== "accessible-video-editor" || !Array.isArray(data.clips)) {
+      say("That is not a project file from this editor."); return;
+    }
+    pendingProject = data;
+    const names = data.clips.map((c) => c.name);
+    const s = data.settings || {};
+    if (s.musicName) names.push(s.musicName + " (music)");
+    $("relink-msg").textContent = "This project needs " + data.clips.length +
+      " media file(s): " + names.join(", ") + ". Choose them now, all together or one by one.";
+    $("relink-box").hidden = false;
+    say("Project file read. " + $("relink-msg").textContent);
+    $("btn-relink").focus();
+  };
+  rd.readAsText(file);
+}
+
+async function relinkFiles(fileList) {
+  if (!pendingProject) return;
+  const files = Array.from(fileList || []);
+  const byName = {};
+  files.forEach((f) => { if (!byName[f.name]) byName[f.name] = f; });
+  const data = pendingProject;
+  const clips = [];
+  let missing = 0;
+  for (const meta of data.clips) {
+    const f = byName[meta.name];
+    if (!f) { missing++; continue; }
+    try {
+      const info = await probeMedia(f);
+      clips.push({
+        id: state.nextId++, file: f, kind: info.kind, name: f.name,
+        duration: info.duration || meta.duration || 0, url: info.url,
+        width: info.width || meta.width || 0, height: info.height || meta.height || 0,
+        trimStart: meta.trimStart || 0,
+        trimEnd: meta.trimEnd != null ? meta.trimEnd : (info.duration || 0),
+        imgDur: meta.imgDur || 5, speed: meta.speed || 1, rot: meta.rot || 0,
+        flipH: !!meta.flipH, vol: meta.vol == null ? 100 : meta.vol,
+      });
+    } catch (e) { missing++; }
+  }
+  state.clips = clips;
+  state.selectedId = clips.length ? clips[0].id : null;
+  state.titles = (data.titles || []).map((t) => ({
+    id: state.nextTitleId++, text: t.text, size: t.size, pos: t.pos, color: t.color, start: t.start, end: t.end,
+  }));
+  const s = data.settings || {};
+  $("opt-mute").checked = !!s.mute;
+  if (s.origVol != null) $("opt-orig-vol").value = s.origVol;
+  if (s.musicVol != null) $("opt-music-vol").value = s.musicVol;
+  if (s.fadeIn != null) $("opt-fade-in").value = s.fadeIn;
+  if (s.fadeOut != null) $("opt-fade-out").value = s.fadeOut;
+  $("opt-xfade").checked = !!s.xfade;
+  if (s.xfadeDur != null) $("opt-xfade-dur").value = s.xfadeDur;
+  if (s.vFadeIn != null) $("opt-vfade-in").value = s.vFadeIn;
+  if (s.vFadeOut != null) $("opt-vfade-out").value = s.vFadeOut;
+  if (s.aspect) $("opt-aspect").value = s.aspect;
+  if (s.quality) $("opt-quality").value = s.quality;
+  if (s.fit) $("opt-fit").value = s.fit;
+  if (s.outName) $("opt-outname").value = s.outName;
+  state.music = null;
+  $("music-name").textContent = "No music chosen.";
+  $("btn-music-remove").hidden = true;
+  if (s.musicName && byName[s.musicName]) {
+    state.music = { file: byName[s.musicName], name: s.musicName };
+    $("music-name").textContent = "Music: " + s.musicName;
+    $("btn-music-remove").hidden = false;
+  }
+  pendingProject = null;
+  $("relink-box").hidden = true;
+  pushHistory();
+  renderTimeline(); renderClipEditor(); renderTitles();
+  let msg = "Project opened. " + clips.length + (clips.length === 1 ? " clip" : " clips") + " restored.";
+  if (missing) msg += " " + missing + " file(s) were not found - add them again by hand.";
+  say(msg);
+}
+
+$("btn-save-project").addEventListener("click", saveProject);
+$("btn-open-project").addEventListener("click", () => $("project-input").click());
+$("project-input").addEventListener("change", (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (f) openProjectFile(f);
+});
+$("btn-relink").addEventListener("click", () => $("relink-input").click());
+$("relink-input").addEventListener("change", (e) => { relinkFiles(e.target.files); e.target.value = ""; });
+
+/* timeline keyboard */
+$("timeline-list").addEventListener("keydown", (e) => {
+  if (!state.clips.length) return;
+  const i = state.clips.findIndex((c) => c.id === state.selectedId);
+  if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+    e.preventDefault();
+    const n = state.clips[Math.min(state.clips.length - 1, i + 1)];
+    selectClip(n.id); focusTimelineItem(n.id);
+  } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+    e.preventDefault();
+    const n = state.clips[Math.max(0, i - 1)];
+    selectClip(n.id); focusTimelineItem(n.id);
+  } else if (e.key === "Home") {
+    e.preventDefault(); selectClip(state.clips[0].id); focusTimelineItem(state.clips[0].id);
+  } else if (e.key === "End") {
+    e.preventDefault(); const l = state.clips[state.clips.length - 1];
+    selectClip(l.id); focusTimelineItem(l.id);
+  } else if (e.key === "Delete") {
+    e.preventDefault(); removeClip();
+  }
+});
+
+/* ---------- help dialog ---------- */
+const helpDialog = $("help-dialog");
+$("btn-help").addEventListener("click", () => helpDialog.showModal());
+$("btn-help-close").addEventListener("click", () => helpDialog.close());
+
+/* ---------- global shortcuts ---------- */
+function inFormControl(el) {
+  if (!el) return false;
+  const t = el.tagName;
+  return t === "INPUT" || t === "TEXTAREA" || t === "SELECT" || el.isContentEditable;
+}
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+    const kc = e.key.toLowerCase();
+    if (kc === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
+    else if (kc === "y" || (kc === "z" && e.shiftKey)) { e.preventDefault(); redo(); }
+    return;
+  }
+  if (e.altKey) return;
+  if (helpDialog.open) {
+    if (e.key === "?" || e.key === "Escape") { e.preventDefault(); helpDialog.close(); }
+    return;
+  }
+  if (inFormControl(e.target)) return;
+  const k = e.key.toLowerCase();
+  if (e.key === "?") { e.preventDefault(); helpDialog.showModal(); return; }
+  switch (k) {
+    case "a": e.preventDefault(); $("file-input").click(); break;
+    case "t": e.preventDefault(); focusTimelineItem(state.selectedId); break;
+    case "c": e.preventDefault();
+      if (selectedClip()) { $("clip-section").scrollIntoView(); $("trim-start").focus(); }
+      else say("Select a clip first.");
+      break;
+    case "p": e.preventDefault();
+      if (previewEl) { previewEl.paused ? previewEl.play() : previewEl.pause(); }
+      else say("Select a video or audio clip first.");
+      break;
+    case "b": e.preventDefault(); setStartAtPlayer(); break;
+    case "e": e.preventDefault(); setEndAtPlayer(); break;
+    case "s": e.preventDefault(); splitAtPlayer(); break;
+    case "r": e.preventDefault(); rotateClip(); break;
+    case "f": e.preventDefault(); flipClip(); break;
+    case "u": e.preventDefault();
+      $("opt-mute").checked = !$("opt-mute").checked;
+      say($("opt-mute").checked ? "Original sound muted." : "Original sound unmuted.");
+      break;
+    case "m": e.preventDefault(); $("music-input").click(); break;
+    case "x": e.preventDefault(); startExport(); break;
+    case "d": e.preventDefault();
+      if (!$("download-area").hidden) $("download-link").click();
+      else say("No finished video yet.");
+      break;
+  }
+});
+
+/* ---------- export ---------- */
+let ffmpeg = null;
+let ffmpegMajor = 0;
+let logHandler = null;
+
+async function ensureFfmpeg() {
+  if (ffmpeg) return ffmpeg;
+  const { FFmpeg: FFmpegClass } = FFmpegWASM;
+  const { toBlobURL } = FFmpegUtil;
+  ffmpeg = new FFmpegClass();
+  ffmpeg.on("log", (e) => { if (logHandler) logHandler(e.message); });
+  say("Loading the editing engine (about 30 MB, first time only). Please wait...");
+  const base = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd";
+  await ffmpeg.load({
+    coreURL: await toBlobURL(base + "/ffmpeg-core.js", "text/javascript"),
+    wasmURL: await toBlobURL(base + "/ffmpeg-core.wasm", "application/wasm"),
+  });
+  let vlogs = "";
+  logHandler = (m) => { vlogs += m + "\n"; };
+  await ffmpeg.exec(["-version"]);
+  const m = vlogs.match(/ffmpeg version (?:n?)(\d+)/);
+  ffmpegMajor = m ? parseInt(m[1], 10) : 4;
+  logHandler = null;
+  return ffmpeg;
+}
+
+async function probeStreams(ff, fname) {
+  let logs = "";
+  logHandler = (m) => { logs += m + "\n"; };
+  await ff.exec(["-hide_banner", "-i", fname]);
+  logHandler = null;
+  return { hasAudio: /Stream #\d+:\d+.*Audio:/.test(logs), hasVideo: /Stream #\d+:\d+.*Video:/.test(logs) };
+}
+
+function even(n) { n = Math.round(n); return n % 2 ? n - 1 : n; }
+function pickCanvas() {
+  const q = parseInt($("opt-quality").value, 10) || 720;
+  let shape = $("opt-aspect").value;
+  if (shape === "auto") {
+    shape = "landscape";
+    const v = state.clips.find((c) => c.kind === "video");
+    const ref = v || state.clips.find((c) => c.kind === "image");
+    if (ref && ref.width && ref.height) {
+      let rw = ref.width, rh = ref.height;
+      if (ref.rot === 90 || ref.rot === 270) { const t = rw; rw = rh; rh = t; }
+      if (rh > rw) shape = "portrait";
+      else if (rh === rw) shape = "square";
+    }
+  }
+  if (shape === "portrait") return { w: even(q * 9 / 16), h: q };
+  if (shape === "square") return { w: q, h: q };
+  return { w: even(q * 16 / 9), h: q };
+}
+
+function atempoChain(s) {
+  const parts = [];
+  let v = s;
+  while (v < 0.5) { parts.push("atempo=0.5"); v /= 0.5; }
+  while (v > 2.0) { parts.push("atempo=2.0"); v /= 2.0; }
+  parts.push("atempo=" + v.toFixed(4));
+  return parts.join(",");
+}
+
+function makeTitlePng(t) {
+  const cv = document.createElement("canvas");
+  const ctx = cv.getContext("2d");
+  const font = "bold " + t.size + "px system-ui, sans-serif";
+  ctx.font = font;
+  const w = Math.ceil(ctx.measureText(t.text).width) + 40;
+  const h = Math.ceil(t.size * 1.5);
+  cv.width = w; cv.height = h;
+  ctx.font = font;
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = Math.max(2, t.size / 8);
+  ctx.strokeStyle = t.color === "black" ? "white" : "black";
+  ctx.strokeText(t.text, 20, h / 2);
+  ctx.fillStyle = t.color;
+  ctx.fillText(t.text, 20, h / 2);
+  return { dataUrl: cv.toDataURL("image/png"), w: w, h: h };
+}
+
+async function startExport() {
+  if (state.exporting) { say("Export is already running."); return; }
+  if (!state.clips.length) { say("Timeline is empty. Add media first."); return; }
+  const total = totalDuration();
+  if (total <= 0) { say("Total duration is zero. Check the trim settings."); return; }
+  const totalBytes = state.clips.reduce((s, c) => s + c.file.size, 0) + (state.music ? state.music.file.size : 0);
+  if (totalBytes > 500 * 1024 * 1024) {
+    say("The files are too large together (over 500 MB). Try smaller files."); return;
+  }
+
+  let outName = ($("opt-outname").value || "edited-video.mp4").trim();
+  if (!/\.mp4$/i.test(outName)) outName += ".mp4";
+  outName = outName.replace(/[^\w.\- ]+/g, "_");
+
+  state.exporting = true;
+  $("btn-export").disabled = true;
+  $("download-area").hidden = true;
+  $("progress-wrap").hidden = false;
+  const prog = $("export-progress");
+  prog.value = 0; prog.textContent = "0%";
+  let lastAnnounced = -10;
+
+  try {
+    const { fetchFile } = FFmpegUtil;
+    const ff = await ensureFfmpeg();
+
+    const mute = $("opt-mute").checked;
+    const origVol = Math.max(0, parseFloat($("opt-orig-vol").value) || 0) / 100;
+    const musicVol = Math.max(0, parseFloat($("opt-music-vol").value) || 0) / 100;
+    const fadeIn = Math.max(0, parseFloat($("opt-fade-in").value) || 0);
+    const fadeOut = Math.max(0, parseFloat($("opt-fade-out").value) || 0);
+    const vFadeIn = Math.max(0, parseFloat($("opt-vfade-in").value) || 0);
+    const vFadeOut = Math.max(0, parseFloat($("opt-vfade-out").value) || 0);
+    const fitMode = $("opt-fit").value;
+    const { w: W, h: H } = pickCanvas();
+    const durs = timelineDurations();
+    const X = xfadeDur(durs);
+
+    say("Preparing files...");
+    const args = [];
+    const inputs = [];
+    for (let i = 0; i < state.clips.length; i++) {
+      const c = state.clips[i];
+      const ext = (c.name.match(/\.(\w{2,5})$/) || [null, c.kind === "image" ? "png" : "mp4"])[1];
+      const fname = "in" + i + "." + ext.toLowerCase();
+      await ff.writeFile(fname, await fetchFile(c.file));
+      inputs.push(fname);
+      if (c.kind === "image") {
+        args.push("-loop", "1", "-framerate", "30", "-t", String(clipLen(c)), "-i", fname);
+      } else {
+        args.push("-i", fname);
+      }
+    }
+    let musicIdx = -1;
+    if (state.music) {
+      musicIdx = inputs.length;
+      const mf = "music." + ((state.music.name.match(/\.(\w{2,5})$/) || [null, "mp3"])[1]).toLowerCase();
+      await ff.writeFile(mf, await fetchFile(state.music.file));
+      inputs.push(mf);
+      args.push("-stream_loop", "-1", "-i", mf);
+    }
+
+    /* title images */
+    const titleInfos = [];
+    for (let j = 0; j < state.titles.length; j++) {
+      const t = state.titles[j];
+      if (t.end <= t.start) continue;
+      const info = makeTitlePng(t);
+      const fname = "title" + j + ".png";
+      const bin = atob(info.dataUrl.split(",")[1]);
+      const bytes = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+      await ff.writeFile(fname, bytes);
+      inputs.push(fname);
+      titleInfos.push({ t: t, w: info.w, h: info.h, idx: inputs.length - 1 });
+      args.push("-loop", "1", "-framerate", "30", "-t", String(total), "-i", fname);
+    }
+
+    say("Checking streams...");
+    const audioFlags = [];
+    for (let i = 0; i < state.clips.length; i++) {
+      const c = state.clips[i];
+      if (c.kind === "image") { audioFlags.push(false); continue; }
+      const p = await probeStreams(ff, inputs[i]);
+      audioFlags.push(p.hasAudio);
+    }
+
+    /* per-clip chains */
+    const parts = [];
+    for (let i = 0; i < state.clips.length; i++) {
+      const c = state.clips[i];
+      const D = durs[i];
+      const rawD = c.kind === "image" ? c.imgDur : (c.trimEnd - c.trimStart);
+      const rotateFilters = [];
+      if (c.rot === 90) rotateFilters.push("transpose=1");
+      else if (c.rot === 180) rotateFilters.push("transpose=1", "transpose=1");
+      else if (c.rot === 270) rotateFilters.push("transpose=2");
+      if (c.flipH) rotateFilters.push("hflip");
+      const shapePart = fitMode === "fill"
+        ? "scale=" + W + ":" + H + ":force_original_aspect_ratio=increase,crop=" + W + ":" + H
+        : "scale=" + W + ":" + H + ":force_original_aspect_ratio=decrease," +
+          "pad=" + W + ":" + H + ":(ow-iw)/2:(oh-ih)/2";
+      const vChain = (rotateFilters.length ? rotateFilters.join(",") + "," : "") +
+        shapePart + ",fps=30,format=yuv420p,setsar=1";
+      if (c.kind === "video") {
+        parts.push("[" + i + ":v]trim=start=" + c.trimStart + ":duration=" + rawD +
+          ",setpts=(PTS-STARTPTS)/" + c.speed + "," + vChain + "[v" + i + "]");
+      } else if (c.kind === "image") {
+        parts.push("[" + i + ":v]" + vChain + ",trim=duration=" + D + ",setpts=PTS-STARTPTS[v" + i + "]");
+      } else {
+        parts.push("color=c=black:size=" + W + "x" + H + ":duration=" + D + ":rate=30,format=yuv420p,setsar=1[v" + i + "]");
+      }
+      if ((c.kind === "video" || c.kind === "audio") && audioFlags[i] && !mute) {
+        parts.push("[" + i + ":a]atrim=start=" + c.trimStart + ":duration=" + rawD +
+          ",asetpts=PTS-STARTPTS," + (c.speed !== 1 ? atempoChain(c.speed) + "," : "") +
+          "volume=" + (origVol * ((c.vol == null ? 100 : c.vol) / 100)).toFixed(3) + ",aresample=44100,aformat=channel_layouts=stereo[a" + i + "]");
+      } else {
+        parts.push("anullsrc=channel_layout=stereo:sample_rate=44100,atrim=duration=" + D + ",asetpts=PTS-STARTPTS[a" + i + "]");
+      }
+    }
+
+    /* join clips */
+    let vJoin, aJoin;
+    if (X > 0 && state.clips.length > 1) {
+      let curV = "[v0]", curA = "[a0]", curLen = durs[0];
+      for (let i = 1; i < state.clips.length; i++) {
+        const off = Math.max(0, curLen - X);
+        const lv = "vx" + i, la = "ax" + i;
+        parts.push(curV + "[v" + i + "]xfade=transition=fade:duration=" + X + ":offset=" + off.toFixed(3) + "[" + lv + "]");
+        parts.push(curA + "[a" + i + "]acrossfade=d=" + X + "[" + la + "]");
+        curV = "[" + lv + "]"; curA = "[" + la + "]";
+        curLen = off + durs[i];
+      }
+      vJoin = curV; aJoin = curA;
+    } else {
+      const segs = [];
+      for (let i = 0; i < state.clips.length; i++) segs.push("[v" + i + "][a" + i + "]");
+      parts.push(segs.join("") + "concat=n=" + state.clips.length + ":v=1:a=1[vj][aj]");
+      vJoin = "[vj]"; aJoin = "[aj]";
+    }
+
+    /* titles overlay */
+    let vCur = vJoin;
+    titleInfos.forEach((ti, k) => {
+      const y = ti.t.pos === "top" ? "60" : ti.t.pos === "middle" ? "(main_h-overlay_h)/2" : "main_h-overlay_h-60";
+      const out = k === titleInfos.length - 1 && !vFadeIn && !vFadeOut ? "[vv]" : "[vt" + k + "]";
+      parts.push(vCur + "[" + ti.idx + ":v]overlay=x=(main_w-overlay_w)/2:y=" + y +
+        ":enable='between(t," + ti.t.start + "," + ti.t.end + ")'" + out);
+      vCur = out;
+    });
+    /* video fades */
+    let vFinal = vCur;
+    const vPost = [];
+    if (vFadeIn > 0) vPost.push("fade=t=in:st=0:d=" + vFadeIn);
+    if (vFadeOut > 0) vPost.push("fade=t=out:st=" + Math.max(0, total - vFadeOut) + ":d=" + vFadeOut);
+    if (vPost.length) { parts.push(vFinal + vPost.join(",") + "[vv]"); vFinal = "[vv]"; }
+    if (vFinal !== "[vv]") { parts.push(vFinal + "null[vv]"); }
+
+    /* audio post */
+    let audioOut = aJoin;
+    const aPost = [];
+    if (fadeIn > 0) aPost.push("afade=t=in:st=0:d=" + fadeIn);
+    if (fadeOut > 0) aPost.push("afade=t=out:st=" + Math.max(0, total - fadeOut) + ":d=" + fadeOut);
+    if (aPost.length) { parts.push(audioOut + aPost.join(",") + "[aaf]"); audioOut = "[aaf]"; }
+
+    if (state.music) {
+      parts.push("[" + musicIdx + ":a]atrim=duration=" + total + ",asetpts=PTS-STARTPTS,volume=" + musicVol.toFixed(3) +
+        ",aresample=44100,aformat=channel_layouts=stereo,afade=t=out:st=" + Math.max(0, total - 2) + ":d=2[mm]");
+      const mix = ffmpegMajor >= 4
+        ? "amix=inputs=2:duration=first:normalize=1"
+        : "amix=inputs=2:duration=first,volume=2";
+      parts.push(audioOut + "[mm]" + mix + ",alimiter=limit=0.95[aout]");
+    } else {
+      parts.push(audioOut + "anull[aout]");
+    }
+
+    const filter = parts.join(";");
+    const finalArgs = args.concat([
+      "-filter_complex", filter,
+      "-map", "[vv]", "-map", "[aout]",
+      "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+      "-c:a", "aac", "-b:a", "128k",
+      "-movflags", "+faststart",
+      "-y", "out.mp4",
+    ]);
+
+    logHandler = (message) => {
+      const m = message.match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/);
+      if (m) {
+        const t = (+m[1]) * 3600 + (+m[2]) * 60 + parseFloat(m[3]);
+        const pct = Math.min(99, Math.round((t / total) * 100));
+        prog.value = pct; prog.textContent = pct + "%";
+        if (pct >= lastAnnounced + 10) {
+          lastAnnounced = pct;
+          say("Exporting: " + pct + " percent.");
+        }
+      }
+    };
+
+    say("Export started. Longer videos take longer. Please wait...");
+    const exitCode = await ff.exec(finalArgs);
+    logHandler = null;
+    if (exitCode !== 0) throw new Error("the editing engine stopped with code " + exitCode);
+
+    const data = await ff.readFile("out.mp4");
+    try { await ff.deleteFile("out.mp4"); } catch (e) {}
+    for (const f of inputs) { try { await ff.deleteFile(f); } catch (e) {} }
+
+    if (state.resultUrl) URL.revokeObjectURL(state.resultUrl);
+    const blob = new Blob([data.buffer], { type: "video/mp4" });
+    state.resultUrl = URL.createObjectURL(blob);
+    const link = $("download-link");
+    link.href = state.resultUrl;
+    link.setAttribute("download", outName);
+    link.textContent = "Download the video (" + Math.round(blob.size / 1048576 * 10) / 10 + " MB) - shortcut D";
+    $("result-player").src = state.resultUrl;
+    $("download-area").hidden = false;
+    prog.value = 100; prog.textContent = "100%";
+    say("Your video is ready! Press D to download it.");
+    link.focus();
+  } catch (err) {
+    say("Sorry, the export failed. " + (err && err.message ? "(" + err.message + ")" : "") +
+      " Please try again, or try smaller clips.");
+  } finally {
+    state.exporting = false;
+    $("btn-export").disabled = false;
+  }
+}
+$("btn-export").addEventListener("click", startExport);
+pushHistory();
+
+window.addEventListener("beforeunload", (e) => {
+  if (state.exporting) { e.preventDefault(); e.returnValue = ""; }
+});
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script>
+</body>
+</html>
